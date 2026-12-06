@@ -139,7 +139,7 @@ def search_with_all_fallbacks(query, is_url=False):
         return (query.split("/")[-1][:60], query)
 
     return None
-
+    
 async def play_next(ctx):
     gid = ctx.guild.id
     queue = get_queue(gid)
@@ -163,14 +163,37 @@ async def play_next(ctx):
     history[gid].append((title, url))
 
     try:
-        source = discord.FFmpegPCMAudio(url, **FFMPEG_OPTIONS)
+        # Get real audio stream URL with yt-dlp
+        import yt_dlp
+        import imageio_ffmpeg
+
+        ydl_opts = {
+            'format': 'bestaudio/best',
+            'quiet': True,
+            'noplaylist': True,
+            'default_search': 'auto',
+        }
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            if 'url' in info:
+                audio_url = info['url']
+            elif 'entries' in info and info['entries']:
+                audio_url = info['entries'][0]['url']
+            else:
+                raise Exception("No audio URL found")
+
+        ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+        source = discord.FFmpegPCMAudio(
+            audio_url,
+            executable=ffmpeg_path,
+            **FFMPEG_OPTIONS
+        )
         ctx.voice_client.play(source, lambda e: asyncio.run_coroutine_threadsafe(play_next(ctx), ctx.bot.loop))
         await ctx.send(f"🎵 Now playing: **{title}** | Loop: `{mode}`")
     except Exception as e:
         print(f"Play error: {e}")
-        await ctx.send("⚠️ That song failed, trying next...")
+        await ctx.send(f"⚠️ That song failed, trying next... ({e})")
         await play_next(ctx)
-
 def setup(bot):
 
 
