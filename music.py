@@ -188,7 +188,7 @@ async def play_next(ctx):
             executable=ffmpeg_path,
             **FFMPEG_OPTIONS
         )
-        ctx.voice_client.play(source, lambda e: asyncio.run_coroutine_threadsafe(play_next(ctx), ctx.bot.loop))
+        ctx.voice_client.play(source, after=lambda e: asyncio.run_coroutine_threadsafe(play_next(ctx), ctx.bot.loop))
         await ctx.send(f"🎵 Now playing: **{title}** | Loop: `{mode}`")
     except Exception as e:
         print(f"Play error: {e}")
