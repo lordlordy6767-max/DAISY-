@@ -10,29 +10,33 @@ FFMPEG_OPTIONS = {
     'before_options': '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
     'options': '-vn'
 }
-YDL_OPTIONS = {
+
+BASE_YDL = {
     'format': 'bestaudio/best',
     'quiet': True,
     'noplaylist': True,
     'default_search': 'auto',
     'source_address': '0.0.0.0',
+    'socket_timeout': 10,
 }
 
 queues = {}
 current = {}
-loop_mode = {}  # guild_id -> "off" / "song" / "queue"
+loop_mode = {}
+history = {} # guild_id -> list for loop queue
 
-def get_queue(guild_id):
-    if guild_id not in queues:
-        queues[guild_id] = []
-    return queues[guild_id]
+def get_queue(gid):
+    if gid not in queues:
+        queues[gid] = []
+    return queues[gid]
 
-def get_loop(guild_id):
-    return loop_mode.get(guild_id, "off")
+def get_loop(gid):
+    return loop_mode.get(gid, "off")
 
-# --- SPOTIFY: Get song name from link ---
-def get_spotify_name(url):
-    # Try 1: Spotify API if you added keys (best)
+# --- SPOTIFY ---
+def get_spotify_tracks(url):
+    """Returns list of 'Artist - Title' strings. For track = 1, for playlist = up to 20"""
+    # Try API first
     try:
         import spotipy
         from spotipy.oauth2 import SpotifyClientCredentials
@@ -40,87 +44,122 @@ def get_spotify_name(url):
         secret = os.getenv("SPOTIFY_CLIENT_SECRET")
         if cid and secret:
             sp = spotipy.Spotify(auth_manager=SpotifyClientCredentials(client_id=cid, client_secret=secret))
-            # Track
             if "/track/" in url:
-                track_id = url.split("/track/")[1].split("?")[0].split("/")[0]
-                t = sp.track(track_id)
-                return f"{t['artists'][0]['name']} - {t['name']}"
-            # Playlist - just get first track for now
+                tid = url.split("/track/")[1].split("?")[0].split("/")[0]
+                t = sp.track(tid)
+                return [f"{t['artists'][0]['name']} - {t['name']}"]
             if "/playlist/" in url:
                 pid = url.split("/playlist/")[1].split("?")[0].split("/")[0]
-                items = sp.playlist_tracks(pid, limit=1)['items']
-                if items:
-                    t = items[0]['track']
-                    return f"{t['artists'][0]['name']} - {t['name']}"
+                items = sp.playlist_tracks(pid, limit=20)['items']
+                out = []
+                for it in items:
+                    tr = it.get('track')
+                    if tr:
+                        out.append(f"{tr['artists'][0]['name']} - {tr['name']}")
+                return out
+            if "/album/" in url:
+                aid = url.split("/album/")[1].split("?")[0].split("/")[0]
+                items = sp.album_tracks(aid, limit=20)['items']
+                return [f"{t['artists'][0]['name']} - {t['name']}" for t in items]
     except Exception as e:
         print(f"Spotify API failed: {e}")
 
-    # Try 2: No API keys - use Spotify embed page (works without login)
+    # Fallback: embed page (no keys) - single track only
     try:
-        # https://open.spotify.com/embed/track/xxx
         embed_url = url.replace("open.spotify.com", "open.spotify.com/embed")
         r = requests.get(embed_url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
-        # Title is in <title> or meta
         m = re.search(r'<title>(.*?)</title>', r.text, re.IGNORECASE | re.DOTALL)
         if m:
             title = m.group(1).replace(" | Spotify", "").strip()
             if title and title != "Spotify":
-                return title
+                return [title]
     except Exception as e:
         print(f"Spotify embed failed: {e}")
+    return []
 
-    return None
-
-def search_with_fallback(query, is_url=False):
+# --- FULL FALLBACK SEARCH ---
+def search_with_all_fallbacks(query, is_url=False):
     if "open.spotify.com" in query:
         return ("spotify", query)
 
-    sources = []
+    # If direct URL, try it directly first, then as search
     if is_url:
-        sources = [query]
+        candidates = [query]
     else:
-        sources = [
-            f"scsearch1:{query}",
-            f"ytsearch1:{query}",
+        candidates = [
+            f"scsearch1:{query}",      # TRY 1: SoundCloud - best on Render
+            f"scsearch1:{query}",      # retry SoundCloud once (sometimes flaky)
+            f"ytsearch1:{query}",      # TRY 2: YouTube
+            f"ytsearch1:{query}",      # retry YouTube
         ]
 
-    for source in sources:
+    # TRY 3: Audius - handled via yt-dlp generic, we try audius search via ytsearch fallback
+    # TRY 4: Direct yt-dlp extraction as last resort
+
+    for idx, source in enumerate(candidates):
         try:
-            with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:
+            opts = dict(BASE_YDL)
+            # For YouTube, try with cookies if you uploaded them (optional)
+            # If you put cookies.txt in repo, yt-dlp will use it
+            if os.path.exists("cookies.txt"):
+                opts['cookiefile'] = "cookies.txt"
+
+            with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(source, download=False)
                 if 'entries' in info and info['entries']:
                     info = info['entries'][0]
                 if info and 'url' in info:
+                    print(f"✅ Found via source {idx+1}: {source} -> {info.get('title')}")
                     return (info.get('title', 'Unknown'), info['url'])
         except Exception as e:
-            print(f"Source failed {source}: {e}")
-            continue
+            print(f"❌ Source {idx+1} failed {source}: {e}")
+            continue  # Try next, DON'T crash
+
+    # TRY 5: Audius via API (free, no block)
+    if not is_url:
+        try:
+            r = requests.get(f"https://discoveryprovider.audius.co/v1/tracks/search?query={requests.utils.quote(query)}&app_name=DAISY", timeout=10)
+            data = r.json().get('data', [])
+            if data:
+                # Audius gives stream URL, need to build it
+                track = data[0]
+                # Use yt-dlp to get audius track URL directly
+                audius_url = f"https://audius.co/{track.get('handle')}/{track.get('slug')}" if track.get('handle') else None
+                if audius_url:
+                    with yt_dlp.YoutubeDL(BASE_YDL) as ydl:
+                        info = ydl.extract_info(audius_url, download=False)
+                        if info and 'url' in info:
+                            return (info.get('title', track.get('title', 'Unknown')), info['url'])
+        except Exception as e:
+            print(f"❌ Audius failed: {e}")
+
+    # TRY 6: If user gave direct mp3 link, try FFmpeg directly
+    if is_url and (query.endswith(".mp3") or query.endswith(".m4a") or ".mp3?" in query):
+        return (query.split("/")[-1][:60], query)
+
     return None
 
 async def play_next(ctx):
-    guild_id = ctx.guild.id
-    queue = get_queue(guild_id)
-    mode = get_loop(guild_id)
+    gid = ctx.guild.id
+    queue = get_queue(gid)
+    mode = get_loop(gid)
 
-    # LOOP SONG: replay same song
-    if mode == "song" and guild_id in current:
-        # current stores (title, url)
-        title, url = current[guild_id]
-        # Re-queue it at front
+    if mode == "song" and gid in current:
+        title, url = current[gid]
         queue.insert(0, (title, url))
-    # LOOP QUEUE: if queue empty but we had a song, it will be re-added by caller
 
     if not queue:
-        # If loop queue and we have history, we need to handle in play command
-        # For simplicity, just stop
         return
 
     title, url = queue.pop(0)
-    current[guild_id] = (title, url)
+    current[gid] = (title, url)
 
-    # For LOOP QUEUE: put it back at end so it repeats
     if mode == "queue":
         queue.append((title, url))
+
+    if gid not in history:
+        history[gid] = []
+    history[gid].append((title, url))
 
     try:
         source = discord.FFmpegPCMAudio(url, **FFMPEG_OPTIONS)
@@ -128,7 +167,7 @@ async def play_next(ctx):
         await ctx.send(f"🎵 Now playing: **{title}** | Loop: `{mode}`")
     except Exception as e:
         print(f"Play error: {e}")
-        await ctx.send("⚠️ That song failed, skipping...")
+        await ctx.send("⚠️ That song failed, trying next...")
         await play_next(ctx)
 
 def setup(bot):
@@ -146,30 +185,36 @@ def setup(bot):
         elif ctx.voice_client.channel != ctx.author.voice.channel:
             await ctx.voice_client.move_to(ctx.author.voice.channel)
 
-        # SPOTIFY LINK HANDLING
+        # SPOTIFY - now supports playlist (up to 20)
         if "open.spotify.com" in query:
-            await ctx.send("🔍 Spotify link detected, getting song name...")
-            name = await asyncio.to_thread(get_spotify_name, query)
-            if not name:
+            await ctx.send("🔍 Spotify link detected...")
+            names = await asyncio.to_thread(get_spotify_tracks, query)
+            if not names:
                 await ctx.send("❌ Couldn't read that Spotify link. Try `daisy play <song name>`")
                 return
-            await ctx.send(f"Found on Spotify: **{name}** - searching SoundCloud/YouTube...")
-            query = name
-            is_url = False
-        else:
-            is_url = query.startswith("http")
-
-        await ctx.send(f"🔍 Searching for **{query}**...")
-
-        result = await asyncio.to_thread(search_with_fallback, query, is_url)
-        if not result:
-            await ctx.send("❌ Couldn't find that on any source. Try another song.")
+            await ctx.send(f"Found {len(names)} song(s) on Spotify. Searching SoundCloud → Audius → YouTube for each...")
+            added = 0
+            for name in names:
+                result = await asyncio.to_thread(search_with_all_fallbacks, name, False)
+                if result:
+                    get_queue(ctx.guild.id).append(result)
+                    added += 1
+            if added == 0:
+                await ctx.send("❌ Couldn't find any of those songs on any source.")
+                return
+            await ctx.send(f"➕ Added {added} song(s) from Spotify to queue.")
+            if not (ctx.voice_client.is_playing() or ctx.voice_client.is_paused()):
+                await play_next(ctx)
             return
 
+        is_url = query.startswith("http")
+        await ctx.send(f"🔍 Searching for **{query}**... trying SoundCloud → YouTube → Audius...")
+        result = await asyncio.to_thread(search_with_all_fallbacks, query, is_url)
+        if not result:
+            await ctx.send("❌ Couldn't find that on SoundCloud, Audius, or YouTube. Try another song.")
+            return
         title, url = result
-        queue = get_queue(ctx.guild.id)
-        queue.append((title, url))
-
+        get_queue(ctx.guild.id).append((title, url))
         if ctx.voice_client.is_playing() or ctx.voice_client.is_paused():
             await ctx.send(f"➕ Added to queue: **{title}**")
         else:
@@ -181,10 +226,10 @@ def setup(bot):
         cur = get_loop(gid)
         if cur == "off":
             loop_mode[gid] = "song"
-            await ctx.send("🔁 Loop: **SONG** - repeating current song")
+            await ctx.send("🔁 Loop: **SONG**")
         elif cur == "song":
             loop_mode[gid] = "queue"
-            await ctx.send("🔁 Loop: **QUEUE** - repeating whole queue")
+            await ctx.send("🔁 Loop: **QUEUE**")
         else:
             loop_mode[gid] = "off"
             await ctx.send("➡️ Loop: **OFF**")
@@ -192,10 +237,8 @@ def setup(bot):
     @bot.command(name="skip")
     async def skip(ctx):
         if ctx.voice_client and ctx.voice_client.is_playing():
-            # If loop song is on, turn it off for this skip so it doesn't replay same song
             if get_loop(ctx.guild.id) == "song":
                 loop_mode[ctx.guild.id] = "off"
-                await ctx.send("Loop song turned off for skip.")
             ctx.voice_client.stop()
             await ctx.send("⏭️ Skipped!")
         else:
