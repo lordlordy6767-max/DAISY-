@@ -27,6 +27,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.voice_states = True
 intents.guilds = True
+intents.members = True
 
 bot = commands.Bot(command_prefix=["daisy ", "daisy", "Daisy ", "!"], intents=intents, help_command=None)
 
