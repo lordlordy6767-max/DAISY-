@@ -23,6 +23,17 @@ import discord
 from discord.ext import commands
 import music
 
+if not discord.opus.is_loaded():
+    try:
+        discord.opus.load_opus('libopus.so.0')
+        print("OPUS LOADED ✅")
+    except Exception as e:
+        print(f"OPUS FAILED ❌: {e}")
+else:
+    print("OPUS ALREADY LOADED ✅")
+
+# your bot = commands.Bot(...) goes AFTER this
+
 intents = discord.Intents.default()
 intents.message_content = True
 intents.voice_states = True
