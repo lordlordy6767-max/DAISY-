@@ -173,6 +173,7 @@ async def play_next(ctx):
 
 def setup(bot):
 
+
     @bot.command(name="play")
     async def play(ctx, *, query=None):
         if not query:
@@ -181,10 +182,18 @@ def setup(bot):
         if not ctx.author.voice:
             await ctx.send("Join a voice channel first!")
             return
-        if ctx.voice_client is None:
-            await ctx.author.voice.channel.connect()
-        elif ctx.voice_client.channel != ctx.author.voice.channel:
-            await ctx.voice_client.move_to(ctx.author.voice.channel)
+
+        await ctx.send("DEBUG: Trying to join voice...")
+        try:
+            if ctx.voice_client is None:
+                await ctx.author.voice.channel.connect()
+                await ctx.send("DEBUG: Joined!")
+            elif ctx.voice_client.channel != ctx.author.voice.channel:
+                await ctx.voice_client.move_to(ctx.author.voice.channel)
+                await ctx.send("DEBUG: Moved!")
+        except Exception as e:
+            await ctx.send(f"❌ JOIN FAILED: {e}")
+            return
 
         # SPOTIFY - now supports playlist (up to 20)
         if "open.spotify.com" in query:
@@ -220,7 +229,7 @@ def setup(bot):
             await ctx.send(f"➕ Added to queue: **{title}**")
         else:
             await play_next(ctx)
-
+            
     @bot.command(name="loop")
     async def loop(ctx):
         gid = ctx.guild.id
