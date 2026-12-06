@@ -285,3 +285,31 @@ def setup(bot):
             await ctx.send(f"🎵 Now playing: **{current[ctx.guild.id][0]}** | Loop: `{get_loop(ctx.guild.id)}`")
         else:
             await ctx.send("Nothing playing.")
+                @bot.command(name="help", aliases=["list", "commands", "menu"])
+    async def help_cmd(ctx):
+        embed = discord.Embed(
+            title="🌼 DAISY - Music Commands",
+            description="Prefix: `daisy ` or `!`\nExample: `daisy play <song>`",
+            color=0xFFC0CB
+        )
+        embed.add_field(name="🎵 Play", value="`daisy play <song / link>` - Play from SoundCloud / Audius / YouTube / Spotify", inline=False)
+        embed.add_field(name="⏭️ Skip", value="`daisy skip` - Skip current song", inline=False)
+        embed.add_field(name="⏸️ Pause / Resume", value="`daisy pause` - Pause\n`daisy resume` - Resume", inline=False)
+        embed.add_field(name="🔁 Loop", value="`daisy loop` - Cycles: OFF → SONG → QUEUE → OFF", inline=False)
+        embed.add_field(name="📜 Queue", value="`daisy queue` - Show queue", inline=False)
+        embed.add_field(name="🎵 Now Playing", value="`daisy np` - Show what's playing now", inline=False)
+        embed.add_field(name="🛑 Stop", value="`daisy stop` - Stop and leave VC", inline=False)
+        embed.add_field(name="📋 List", value="`daisy list` - Show this menu", inline=False)
+        embed.add_field(name="🏓 Ping", value="`daisy ping` - Check if DAISY is online", inline=False)
+        embed.set_footer(text="DAISY • SoundCloud → Audius → YouTube fallback")
+        await ctx.send(embed=embed)
+
+    @bot.command(name="ping")
+    async def ping(ctx):
+        latency = round(bot.latency * 1000)
+        embed = discord.Embed(
+            title="🌼 DAISY is Online!",
+            description=f"🏓 Pong! `{latency}ms`\n🎵 Ready to play music!",
+            color=0xFFC0CB
+        )
+        await ctx.send(embed=embed)
