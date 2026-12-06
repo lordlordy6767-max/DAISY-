@@ -285,7 +285,7 @@ def setup(bot):
             await ctx.send(f"🎵 Now playing: **{current[ctx.guild.id][0]}** | Loop: `{get_loop(ctx.guild.id)}`")
         else:
             await ctx.send("Nothing playing.")
-                @bot.command(name="help", aliases=["list", "commands", "menu"])
+    @bot.command(name="help", aliases=["list", "commands", "menu"])
     async def help_cmd(ctx):
         embed = discord.Embed(
             title="🌼 DAISY - Music Commands",
