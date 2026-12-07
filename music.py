@@ -183,7 +183,7 @@ async def play_next(ctx):
                 raise Exception("No audio URL found")
 
         ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
-        source = discord.FFmpegPCMAudio(
+        source = discord.FFmpegOpusAudio(
             audio_url,
             executable=ffmpeg_path,
             **FFMPEG_OPTIONS
