@@ -339,6 +339,44 @@ def setup(bot):
         embed.set_footer(text="DAISY • SoundCloud → Audius → YouTube fallback")
         await ctx.send(embed=embed)
 
+    @bot.command(name="debug")
+    async def debug_cmd(ctx):
+        vc = ctx.voice_client
+        me = ctx.guild.me
+        author_vc = ctx.author.voice.channel if ctx.author.voice else None
+        msg = (
+            f"**DAISY VOICE DEBUG**\n"
+            f"Bot connected: {vc is not None and vc.is_connected()}\n"
+            f"Bot channel: {vc.channel.name if vc and vc.channel else 'None'}\n"
+            f"Your channel: {author_vc.name if author_vc else 'None'}\n"
+            f"Same channel: {bool(vc and author_vc and vc.channel == author_vc)}\n"
+            f"Is playing: {vc.is_playing() if vc else False}\n"
+            f"Is paused: {vc.is_paused() if vc else False}\n"
+            f"Latency: {round(vc.latency*1000) if vc else 0}ms\n"
+            f"Bot deafened: {me.voice.deaf if me.voice else '?'}\n"
+            f"Bot muted: {me.voice.mute if me.voice else '?'}\n"
+            f"Bot self-deaf: {me.voice.self_deaf if me.voice else '?'}\n"
+            f"Members in bot VC: {[m.name for m in vc.channel.members] if vc and vc.channel else []}"
+        )
+        await ctx.send(msg)
+
+    @bot.command(name="testtone")
+    async def testtone_cmd(ctx):
+        if not ctx.author.voice:
+            await ctx.send("Join a VC first, then do `daisy testtone`")
+            return
+        if not ctx.voice_client:
+            await ctx.author.voice.channel.connect()
+        vc = ctx.voice_client
+        source = discord.FFmpegPCMAudio(
+            "sine=frequency=440:duration=5",
+            before_options="-f lavfi -re",
+            options="-vn"
+        )
+        source = discord.PCMVolumeTransformer(source, volume=1.0)
+        vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
+        await ctx.send("🔊 Playing test tone for 5 seconds... do you hear a BEEP? Say yes/no")
+
     @bot.command(name="ping")
     async def ping(ctx):
         latency = round(bot.latency * 1000)
@@ -348,7 +386,6 @@ def setup(bot):
             color=0xFFC0CB
         )
         await ctx.send(embed=embed)
-
     @bot.command(name="vcmute")
     @commands.has_permissions(administrator=True)
     async def vcmute(ctx, member: discord.Member):
