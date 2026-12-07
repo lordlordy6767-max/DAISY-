@@ -318,6 +318,7 @@ def setup(bot):
             await ctx.send(f"🎵 Now playing: **{current[ctx.guild.id][0]}** | Loop: `{get_loop(ctx.guild.id)}`")
         else:
             await ctx.send("Nothing playing.")
+
     @bot.command(name="help", aliases=["list", "commands", "menu"])
     async def help_cmd(ctx):
         embed = discord.Embed(
@@ -332,6 +333,7 @@ def setup(bot):
         embed.add_field(name="📜 Queue", value="`daisy queue` - Show queue", inline=False)
         embed.add_field(name="🎵 Now Playing", value="`daisy np` - Show what's playing now", inline=False)
         embed.add_field(name="🛑 Stop", value="`daisy stop` - Stop and leave VC", inline=False)
+        embed.add_field(name="🔇 VC Admin", value="`daisy vcmute @user` - Mute in VC\n`daisy vcunmute @user` - Unmute in VC\n`daisy vckick @user` - Kick from VC\n*Admin only*", inline=False)
         embed.add_field(name="📋 List", value="`daisy list` - Show this menu", inline=False)
         embed.add_field(name="🏓 Ping", value="`daisy ping` - Check if DAISY is online", inline=False)
         embed.set_footer(text="DAISY • SoundCloud → Audius → YouTube fallback")
@@ -346,3 +348,42 @@ def setup(bot):
             color=0xFFC0CB
         )
         await ctx.send(embed=embed)
+
+    @bot.command(name="vcmute")
+    @commands.has_permissions(administrator=True)
+    async def vcmute(ctx, member: discord.Member):
+        if not member.voice or not member.voice.channel:
+            return await ctx.send(f"{member.mention} is not in a VC.")
+        await member.edit(mute=True)
+        await ctx.send(f"🔇 {member.mention} muted in VC by {ctx.author.mention}")
+
+    @bot.command(name="vcunmute")
+    @commands.has_permissions(administrator=True)
+    async def vcunmute(ctx, member: discord.Member):
+        if not member.voice or not member.voice.channel:
+            return await ctx.send(f"{member.mention} is not in a VC.")
+        await member.edit(mute=False)
+        await ctx.send(f"🔊 {member.mention} unmuted in VC by {ctx.author.mention}")
+
+    @bot.command(name="vckick")
+    @commands.has_permissions(administrator=True)
+    async def vckick(ctx, member: discord.Member):
+        if not member.voice or not member.voice.channel:
+            return await ctx.send(f"{member.mention} is not in a VC.")
+        await member.move_to(None)
+        await ctx.send(f"👢 {member.mention} kicked from VC by {ctx.author.mention}")
+
+    @vcmute.error
+    async def vcmute_error(ctx, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("❌ Only admins can use this.")
+
+    @vcunmute.error
+    async def vcunmute_error(ctx, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("❌ Only admins can use this.")
+
+    @vckick.error
+    async def vckick_error(ctx, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("❌ Only admins can use this.")
