@@ -360,7 +360,7 @@ def setup(bot):
         )
         await ctx.send(msg)
 
-    @bot.command(name="testtone")
+        @bot.command(name="testtone")
     async def testtone_cmd(ctx):
         if not ctx.author.voice:
             await ctx.send("Join a VC first, then do `daisy testtone`")
@@ -368,15 +368,16 @@ def setup(bot):
         if not ctx.voice_client:
             await ctx.author.voice.channel.connect()
         vc = ctx.voice_client
-        source = discord.FFmpegPCMAudio(
+        if vc.is_playing():
+            vc.stop()
+        source = discord.FFmpegOpusAudio(
             "sine=frequency=440:duration=5",
             before_options="-f lavfi -re",
             options="-vn"
         )
-        source = discord.PCMVolumeTransformer(source, volume=1.0)
         vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
-        await ctx.send("🔊 Playing test tone for 5 seconds... do you hear a BEEP? Say yes/no")
-
+        await ctx.send("🔊 Playing OPUS test tone for 5 seconds... do you hear a BEEP? Say yes/no")
+        
     @bot.command(name="ping")
     async def ping(ctx):
         latency = round(bot.latency * 1000)
@@ -391,7 +392,23 @@ def setup(bot):
     async def vcmute(ctx, member: discord.Member):
         if not member.voice or not member.voice.channel:
             return await ctx.send(f"{member.mention} is not in a VC.")
-        await member.edit(mute=True)
+        await member.edit(mut    @bot.command(name="testtone")
+    async def testtone_cmd(ctx):
+        if not ctx.author.voice:
+            await ctx.send("Join a VC first, then do `daisy testtone`")
+            return
+        if not ctx.voice_client:
+            await ctx.author.voice.channel.connect()
+        vc = ctx.voice_client
+        if vc.is_playing():
+            vc.stop()
+        source = discord.FFmpegOpusAudio(
+            "sine=frequency=440:duration=5",
+            before_options="-f lavfi -re",
+            options="-vn"
+        )
+        vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
+        await ctx.send("🔊 Playing OPUS test tone for 5 seconds... do you hear a BEEP? Say yes/no")e=True)
         await ctx.send(f"🔇 {member.mention} muted in VC by {ctx.author.mention}")
 
     @bot.command(name="vcunmute")
