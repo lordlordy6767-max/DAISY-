@@ -8,7 +8,7 @@ import requests
 
 FFMPEG_OPTIONS = {
     'before_options': '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
-    'options': '-vn'
+    'options': '-vn -ac 2 -ar 48000'
 }
 
 BASE_YDL = {
@@ -149,30 +149,40 @@ async def play_next(ctx):
     history[gid].append((title, url))
 
     try:
-        import yt_dlp
         import imageio_ffmpeg
-        ydl_opts = {
-            'format': 'bestaudio/best',
-            'quiet': True,
-            'noplaylist': True,
-            'default_search': 'auto',
-        }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            if 'url' in info:
-                audio_url = info['url']
-            elif 'entries' in info and info['entries']:
-                audio_url = info['entries'][0]['url']
-            else:
-                raise Exception("No audio URL found")
+        # FIX: url is ALREADY the direct audio stream URL from search.
+        # Do NOT re-extract it with yt-dlp again - that was killing the stream.
+        audio_url = url
+        print(f"🎵 Playing direct URL: {audio_url[:100]}...")
 
         ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
-        source = discord.FFmpegOpusAudio(
+        # FIX: Use FFmpegPCMAudio (PCM -> Discord encodes to Opus)
+        # FFmpegOpusAudio expects an already-Opus stream, which YouTube/SoundCloud URLs are NOT.
+        source = discord.FFmpegPCMAudio(
             audio_url,
             executable=ffmpeg_path,
-            **FFMPEG_OPTIONS
+            before_options='-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
+            options='-vn -ac 2 -ar 48000'
         )
-        ctx.voice_client.play(source, after=lambda e: asyncio.run_coroutine_threadsafe(play_next(ctx), ctx.bot.loop))
+        source = discord.PCMVolumeTransformer(source, volume=1.0)
+
+        # Make sure we're still connected
+        if not ctx.voice_client or not ctx.voice_client.is_connected():
+            print("❌ Voice client disconnected before play")
+            return
+
+        def _after(e):
+            if e:
+                print(f"Play finished with error: {e}")
+            else:
+                print("Play finished, playing next")
+            try:
+                loop = ctx.bot.loop
+                asyncio.run_coroutine_threadsafe(play_next(ctx), loop)
+            except Exception as ex:
+                print(f"After callback error: {ex}")
+
+        ctx.voice_client.play(source, after=_after)
         await ctx.send(f"🎵 Now playing: **{title}** | Loop: `{mode}`")
     except Exception as e:
         print(f"Play error: {e}")
@@ -192,10 +202,13 @@ def setup(bot):
         await ctx.send("DEBUG: Trying to join voice...")
         try:
             if ctx.voice_client is None:
-                await ctx.author.voice.channel.connect()
+                # FIX: explicitly not deaf/mute, and wait for handshake
+                await ctx.author.voice.channel.connect(self_deaf=False, self_mute=False)
+                await asyncio.sleep(1)
                 await ctx.send("DEBUG: Joined!")
             elif ctx.voice_client.channel != ctx.author.voice.channel:
                 await ctx.voice_client.move_to(ctx.author.voice.channel)
+                await asyncio.sleep(1)
                 await ctx.send("DEBUG: Moved!")
         except Exception as e:
             await ctx.send(f"❌ JOIN FAILED: {e}")
@@ -348,17 +361,27 @@ def setup(bot):
             await ctx.send("Join a VC first, then do `daisy testtone`")
             return
         if not ctx.voice_client:
-            await ctx.author.voice.channel.connect()
+            await ctx.author.voice.channel.connect(self_deaf=False, self_mute=False)
+            await asyncio.sleep(1)
         vc = ctx.voice_client
         if vc.is_playing():
             vc.stop()
-        source = discord.FFmpegOpusAudio(
-            "sine=frequency=440:duration=5",
-            before_options="-f lavfi -re",
-            options="-vn"
-        )
-        vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
-        await ctx.send("🔊 Playing OPUS test tone for 5 seconds... do you hear a BEEP? Say yes/no")
+        try:
+            # FIX: Use PCMAudio for lavfi sine too - OpusAudio was sending silence
+            import imageio_ffmpeg
+            ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+            source = discord.FFmpegPCMAudio(
+                "sine=frequency=440:duration=5",
+                executable=ffmpeg_path,
+                before_options="-f lavfi -re",
+                options="-vn -ac 2 -ar 48000"
+            )
+            source = discord.PCMVolumeTransformer(source, volume=1.0)
+            vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
+            await ctx.send("🔊 Playing PCM test tone for 5 seconds... do you hear a BEEP? Say yes/no")
+        except Exception as e:
+            print(f"TESTTONE ERROR: {e}")
+            await ctx.send(f"❌ Testtone error: {e}")
 
     @bot.command(name="ping")
     async def ping(ctx):
