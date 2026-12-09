@@ -1,4 +1,3 @@
-
 import asyncio
 import os
 import discord
@@ -24,7 +23,7 @@ BASE_YDL = {
 queues = {}
 current = {}
 loop_mode = {}
-history = {} # guild_id -> list for loop queue
+history = {}
 
 def get_queue(gid):
     if gid not in queues:
@@ -37,7 +36,6 @@ def get_loop(gid):
 # --- SPOTIFY ---
 def get_spotify_tracks(url):
     """Returns list of 'Artist - Title' strings. For track = 1, for playlist = up to 20"""
-    # Try API first
     try:
         import spotipy
         from spotipy.oauth2 import SpotifyClientCredentials
@@ -65,7 +63,6 @@ def get_spotify_tracks(url):
     except Exception as e:
         print(f"Spotify API failed: {e}")
 
-    # Fallback: embed page (no keys) - single track only
     try:
         embed_url = url.replace("open.spotify.com", "open.spotify.com/embed")
         r = requests.get(embed_url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
@@ -83,28 +80,21 @@ def search_with_all_fallbacks(query, is_url=False):
     if "open.spotify.com" in query:
         return ("spotify", query)
 
-    # If direct URL, try it directly first, then as search
     if is_url:
         candidates = [query]
     else:
         candidates = [
-            f"scsearch1:{query}",      # TRY 1: SoundCloud - best on Render
-            f"scsearch1:{query}",      # retry SoundCloud once (sometimes flaky)
-            f"ytsearch1:{query}",      # TRY 2: YouTube
-            f"ytsearch1:{query}",      # retry YouTube
+            f"scsearch1:{query}",
+            f"scsearch1:{query}",
+            f"ytsearch1:{query}",
+            f"ytsearch1:{query}",
         ]
-
-    # TRY 3: Audius - handled via yt-dlp generic, we try audius search via ytsearch fallback
-    # TRY 4: Direct yt-dlp extraction as last resort
 
     for idx, source in enumerate(candidates):
         try:
             opts = dict(BASE_YDL)
-            # For YouTube, try with cookies if you uploaded them (optional)
-            # If you put cookies.txt in repo, yt-dlp will use it
             if os.path.exists("cookies.txt"):
                 opts['cookiefile'] = "cookies.txt"
-
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(source, download=False)
                 if 'entries' in info and info['entries']:
@@ -114,17 +104,14 @@ def search_with_all_fallbacks(query, is_url=False):
                     return (info.get('title', 'Unknown'), info['url'])
         except Exception as e:
             print(f"❌ Source {idx+1} failed {source}: {e}")
-            continue  # Try next, DON'T crash
+            continue
 
-    # TRY 5: Audius via API (free, no block)
     if not is_url:
         try:
             r = requests.get(f"https://discoveryprovider.audius.co/v1/tracks/search?query={requests.utils.quote(query)}&app_name=DAISY", timeout=10)
             data = r.json().get('data', [])
             if data:
-                # Audius gives stream URL, need to build it
                 track = data[0]
-                # Use yt-dlp to get audius track URL directly
                 audius_url = f"https://audius.co/{track.get('handle')}/{track.get('slug')}" if track.get('handle') else None
                 if audius_url:
                     with yt_dlp.YoutubeDL(BASE_YDL) as ydl:
@@ -134,12 +121,11 @@ def search_with_all_fallbacks(query, is_url=False):
         except Exception as e:
             print(f"❌ Audius failed: {e}")
 
-    # TRY 6: If user gave direct mp3 link, try FFmpeg directly
     if is_url and (query.endswith(".mp3") or query.endswith(".m4a") or ".mp3?" in query):
         return (query.split("/")[-1][:60], query)
 
     return None
-    
+
 async def play_next(ctx):
     gid = ctx.guild.id
     queue = get_queue(gid)
@@ -163,10 +149,8 @@ async def play_next(ctx):
     history[gid].append((title, url))
 
     try:
-        # Get real audio stream URL with yt-dlp
         import yt_dlp
         import imageio_ffmpeg
-
         ydl_opts = {
             'format': 'bestaudio/best',
             'quiet': True,
@@ -194,8 +178,8 @@ async def play_next(ctx):
         print(f"Play error: {e}")
         await ctx.send(f"⚠️ That song failed, trying next... ({e})")
         await play_next(ctx)
-def setup(bot):
 
+def setup(bot):
 
     @bot.command(name="play")
     async def play(ctx, *, query=None):
@@ -205,7 +189,6 @@ def setup(bot):
         if not ctx.author.voice:
             await ctx.send("Join a voice channel first!")
             return
-
         await ctx.send("DEBUG: Trying to join voice...")
         try:
             if ctx.voice_client is None:
@@ -218,7 +201,6 @@ def setup(bot):
             await ctx.send(f"❌ JOIN FAILED: {e}")
             return
 
-        # SPOTIFY - now supports playlist (up to 20)
         if "open.spotify.com" in query:
             await ctx.send("🔍 Spotify link detected...")
             names = await asyncio.to_thread(get_spotify_tracks, query)
@@ -252,7 +234,7 @@ def setup(bot):
             await ctx.send(f"➕ Added to queue: **{title}**")
         else:
             await play_next(ctx)
-            
+
     @bot.command(name="loop")
     async def loop(ctx):
         gid = ctx.guild.id
@@ -377,7 +359,7 @@ def setup(bot):
         )
         vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
         await ctx.send("🔊 Playing OPUS test tone for 5 seconds... do you hear a BEEP? Say yes/no")
-        
+
     @bot.command(name="ping")
     async def ping(ctx):
         latency = round(bot.latency * 1000)
@@ -387,28 +369,13 @@ def setup(bot):
             color=0xFFC0CB
         )
         await ctx.send(embed=embed)
+
     @bot.command(name="vcmute")
     @commands.has_permissions(administrator=True)
     async def vcmute(ctx, member: discord.Member):
         if not member.voice or not member.voice.channel:
             return await ctx.send(f"{member.mention} is not in a VC.")
-        await member.edit(mut    @bot.command(name="testtone")
-    async def testtone_cmd(ctx):
-        if not ctx.author.voice:
-            await ctx.send("Join a VC first, then do `daisy testtone`")
-            return
-        if not ctx.voice_client:
-            await ctx.author.voice.channel.connect()
-        vc = ctx.voice_client
-        if vc.is_playing():
-            vc.stop()
-        source = discord.FFmpegOpusAudio(
-            "sine=frequency=440:duration=5",
-            before_options="-f lavfi -re",
-            options="-vn"
-        )
-        vc.play(source, after=lambda e: print(f"TESTTONE FINISHED error={e}"))
-        await ctx.send("🔊 Playing OPUS test tone for 5 seconds... do you hear a BEEP? Say yes/no")e=True)
+        await member.edit(mute=True)
         await ctx.send(f"🔇 {member.mention} muted in VC by {ctx.author.mention}")
 
     @bot.command(name="vcunmute")
