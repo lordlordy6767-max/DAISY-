@@ -360,7 +360,7 @@ def setup(bot):
         )
         await ctx.send(msg)
 
-        @bot.command(name="testtone")
+    @bot.command(name="testtone")
     async def testtone_cmd(ctx):
         if not ctx.author.voice:
             await ctx.send("Join a VC first, then do `daisy testtone`")
