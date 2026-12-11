@@ -126,6 +126,7 @@ def search_with_all_fallbacks(query, is_url=False):
 
     return None
 
+# --- FIXED play_next ---
 async def play_next(ctx):
     gid = ctx.guild.id
     queue = get_queue(gid)
@@ -136,6 +137,7 @@ async def play_next(ctx):
         queue.insert(0, (title, url))
 
     if not queue:
+        print("Queue empty, stopping")
         return
 
     title, url = queue.pop(0)
@@ -150,14 +152,10 @@ async def play_next(ctx):
 
     try:
         import imageio_ffmpeg
-        # FIX: url is ALREADY the direct audio stream URL from search.
-        # Do NOT re-extract it with yt-dlp again - that was killing the stream.
         audio_url = url
-        print(f"🎵 Playing direct URL: {audio_url[:100]}...")
+        print(f"🎵 Playing: {title}")
 
         ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
-        # FIX: Use FFmpegPCMAudio (PCM -> Discord encodes to Opus)
-        # FFmpegOpusAudio expects an already-Opus stream, which YouTube/SoundCloud URLs are NOT.
         source = discord.FFmpegPCMAudio(
             audio_url,
             executable=ffmpeg_path,
@@ -166,21 +164,19 @@ async def play_next(ctx):
         )
         source = discord.PCMVolumeTransformer(source, volume=1.0)
 
-        # Make sure we're still connected
         if not ctx.voice_client or not ctx.voice_client.is_connected():
             print("❌ Voice client disconnected before play")
             return
+
+        # FIX: capture the REAL running loop here, not ctx.bot.loop
+        loop = asyncio.get_running_loop()
 
         def _after(e):
             if e:
                 print(f"Play finished with error: {e}")
             else:
-                print("Play finished, playing next")
-            try:
-                loop = ctx.bot.loop
-                asyncio.run_coroutine_threadsafe(play_next(ctx), loop)
-            except Exception as ex:
-                print(f"After callback error: {ex}")
+                print("Play finished, starting next...")
+            asyncio.run_coroutine_threadsafe(play_next(ctx), loop)
 
         ctx.voice_client.play(source, after=_after)
         await ctx.send(f"🎵 Now playing: **{title}** | Loop: `{mode}`")
@@ -202,7 +198,6 @@ def setup(bot):
         await ctx.send("DEBUG: Trying to join voice...")
         try:
             if ctx.voice_client is None:
-                # FIX: explicitly not deaf/mute, and wait for handshake
                 await ctx.author.voice.channel.connect(self_deaf=False, self_mute=False)
                 await asyncio.sleep(1)
                 await ctx.send("DEBUG: Joined!")
@@ -367,7 +362,6 @@ def setup(bot):
         if vc.is_playing():
             vc.stop()
         try:
-            # FIX: Use PCMAudio for lavfi sine too - OpusAudio was sending silence
             import imageio_ffmpeg
             ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
             source = discord.FFmpegPCMAudio(
